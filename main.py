@@ -1,52 +1,39 @@
 import os
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
 from urllib.parse import urlsplit
 
-
-CHAO_URL = os.environ.get(
-    "CHAO_URL", "http://ms-chao-pguanoluisa:8000"
-).rstrip("/")
+PORT = int(os.environ.get("PORT", "8000"))
+CHAO_URL = os.environ.get("CHAO_URL", "http://localhost:8001").rstrip("/")
 
 
-class HolaHandler(BaseHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if urlsplit(self.path).path != "/hola":
-            self.send_error(404, "Ruta no encontrada")
-            return
+        path = urlsplit(self.path).path
+        if path == "/live":
+            self.responder(200, "ok")
+        elif path == "/hola":
+            try:
+                with urllib.request.urlopen(f"{CHAO_URL}/chao", timeout=3) as r:
+                    chao = r.read().decode("utf-8")
+                self.responder(200, f"hola -> {chao}")
+            except Exception as e:
+                self.responder(502, f"hola -> error llamando a ms-chao: {e}")
+        else:
+            self.responder(404, "no encontrado")
 
-        try:
-            with urlopen(f"{CHAO_URL}/", timeout=5) as response:
-                status = response.status
-                content_type = response.headers.get(
-                    "Content-Type", "text/plain; charset=utf-8"
-                )
-                body = response.read()
-        except HTTPError as error:
-            status = error.code
-            content_type = error.headers.get(
-                "Content-Type", "text/plain; charset=utf-8"
-            )
-            body = error.read()
-        except URLError as error:
-            status = 502
-            content_type = "text/plain; charset=utf-8"
-            body = f"No se pudo contactar al servicio Chao: {error.reason}".encode(
-                "utf-8"
-            )
-
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
+    def responder(self, code, texto):
+        body = texto.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8000"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), HolaHandler)
-    print(f"Servicio Hola disponible en http://localhost:{port}/hola")
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    print(f"Servicio ms-hola disponible en http://0.0.0.0:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
